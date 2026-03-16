@@ -70,7 +70,7 @@ class Profile(contextlib.ContextDecorator):
         return time.perf_counter()
 
 
-def segment2box(segment, width: int = 640, height: int = 640):
+def segment2box(segment, width: int = 640, height: int = 640, obb: bool = False):
     """Convert segment coordinates to bounding box coordinates.
 
     Converts a single segment label to a box label by finding the minimum and maximum x and y coordinates. Applies
@@ -80,12 +80,20 @@ def segment2box(segment, width: int = 640, height: int = 640):
         segment (np.ndarray): Segment coordinates in format (N, 2) where N is number of points.
         width (int): Width of the image in pixels.
         height (int): Height of the image in pixels.
+        obb (bool): If True, use all corners for AABB without filtering out-of-bounds points.
 
     Returns:
         (np.ndarray): Bounding box coordinates in xyxy format [x1, y1, x2, y2].
     """
     x, y = segment.T  # segment xy
-    # Clip coordinates if 3 out of 4 sides are outside the image
+    if obb:
+        # OBB: use all corners for AABB, don't filter out-of-bounds points
+        return (
+            np.array([x.min(), y.min(), x.max(), y.max()], dtype=segment.dtype)
+            if len(x) > 0
+            else np.zeros(4, dtype=segment.dtype)
+        )
+    # Original logic for non-OBB segments
     if np.array([x.min() < 0, y.min() < 0, x.max() > width, y.max() > height]).sum() >= 3:
         x = x.clip(0, width)
         y = y.clip(0, height)

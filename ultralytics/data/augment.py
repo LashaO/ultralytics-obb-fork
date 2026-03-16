@@ -1151,7 +1151,7 @@ class RandomPerspective:
         y = xy[:, [1, 3, 5, 7]]
         return np.concatenate((x.min(1), y.min(1), x.max(1), y.max(1)), dtype=bboxes.dtype).reshape(4, n).T
 
-    def apply_segments(self, segments: np.ndarray, M: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def apply_segments(self, segments: np.ndarray, M: np.ndarray, obb: bool = False) -> tuple[np.ndarray, np.ndarray]:
         """Apply affine transformations to segments and generate new bounding boxes.
 
         This function applies affine transformations to input segments and generates new bounding boxes based on the
@@ -1161,6 +1161,7 @@ class RandomPerspective:
             segments (np.ndarray): Input segments with shape (N, M, 2), where N is the number of segments and M is the
                 number of points in each segment.
             M (np.ndarray): Affine transformation matrix with shape (3, 3).
+            obb (bool): If True, skip segment-to-AABB clipping to preserve out-of-bounds OBB corners.
 
         Returns:
             bboxes (np.ndarray): New bounding boxes with shape (N, 4) in xyxy format.
@@ -1182,9 +1183,10 @@ class RandomPerspective:
         xy = xy @ M.T  # transform
         xy = xy[:, :2] / xy[:, 2:3]
         segments = xy.reshape(n, -1, 2)
-        bboxes = np.stack([segment2box(xy, self.size[0], self.size[1]) for xy in segments], 0)
-        segments[..., 0] = segments[..., 0].clip(bboxes[:, 0:1], bboxes[:, 2:3])
-        segments[..., 1] = segments[..., 1].clip(bboxes[:, 1:2], bboxes[:, 3:4])
+        bboxes = np.stack([segment2box(xy, self.size[0], self.size[1], obb=obb) for xy in segments], 0)
+        if not obb:
+            segments[..., 0] = segments[..., 0].clip(bboxes[:, 0:1], bboxes[:, 2:3])
+            segments[..., 1] = segments[..., 1].clip(bboxes[:, 1:2], bboxes[:, 3:4])
         return bboxes, segments
 
     def apply_keypoints(self, keypoints: np.ndarray, M: np.ndarray) -> np.ndarray:
@@ -1277,13 +1279,14 @@ class RandomPerspective:
 
         segments = instances.segments
         keypoints = instances.keypoints
+        _obb = getattr(instances, "obb", False)
         # Update bboxes if there are segments.
         if len(segments):
-            bboxes, segments = self.apply_segments(segments, M)
+            bboxes, segments = self.apply_segments(segments, M, obb=_obb)
 
         if keypoints is not None:
             keypoints = self.apply_keypoints(keypoints, M)
-        new_instances = Instances(bboxes, segments, keypoints, bbox_format="xyxy", normalized=False)
+        new_instances = Instances(bboxes, segments, keypoints, bbox_format="xyxy", normalized=False, obb=_obb)
         # Clip
         new_instances.clip(*self.size)
 
